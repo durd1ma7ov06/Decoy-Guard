@@ -38,6 +38,11 @@ public sealed record LoginResponse(
 public sealed class AuthService
 {
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
+    private static readonly HashSet<string> HoneytokenUsernames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "admin_backup",
+        "finance_root"
+    };
 
     private readonly IUserRepository _users;
     private readonly ISessionRepository _sessions;
@@ -63,7 +68,33 @@ public sealed class AuthService
             return null;
         }
 
-        var user = await _users.GetByUsernameAsync(request.Username.Trim(), ct);
+        var trimmedUsername = request.Username.Trim();
+        if (HoneytokenUsernames.Contains(trimmedUsername))
+        {
+            var nowTrap = DateTimeOffset.UtcNow;
+            await _audit.RecordEventAndOptionalAlertAsync(
+                new AuditEvent(
+                    Guid.NewGuid(),
+                    $"ht-login-{Guid.NewGuid():N}",
+                    AuditSource.Honeytoken,
+                    "HoneytokenAccountLoginAttempt",
+                    AuditOutcome.Alert,
+                    trimmedUsername,
+                    null,
+                    nowTrap,
+                    nowTrap,
+                    JsonSerializer.Serialize(new
+                    {
+                        username = trimmedUsername,
+                        reasonCode = "HONEYTOKEN_ACCOUNT_LOGIN"
+                    })),
+                AlertSeverity.Critical,
+                ct);
+
+            return null;
+        }
+
+        var user = await _users.GetByUsernameAsync(trimmedUsername, ct);
         if (user is null || !user.IsActive || !_passwordHasher.VerifyPassword(user.PasswordHash, request.Password))
         {
             await _audit.RecordEventAndOptionalAlertAsync(

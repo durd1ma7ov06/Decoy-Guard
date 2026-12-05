@@ -60,6 +60,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private readonly DispatcherTimer _telemetryTimer;
     private double? _lastUsedRamGb;
 
+    public event Action<string, string>? CriticalNotificationRaised;
+
     private string _username = "operator";
     private string _password = string.Empty;
     private string _loginError = string.Empty;
@@ -122,6 +124,7 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             {
                 StatusMessage = $"Tuzoq signali ({note.ObservedAt.ToLocalTime():HH:mm:ss}): {note.Summary}";
                 PendingQueueCount = _pendingQueue.PendingCount;
+                CriticalNotificationRaised?.Invoke("DecoyGuard: Tuzoq fayl signali", note.Summary);
                 if (IsLoggedIn && ActiveRole is UserRole.Operator or UserRole.Auditor)
                 {
                     await LoadAuditAsync();

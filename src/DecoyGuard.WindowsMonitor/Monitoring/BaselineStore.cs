@@ -20,7 +20,8 @@ public sealed class BaselineStore
     private static readonly string[] DemoDecoyFileNames =
     [
         "!_00_Moliya_Parollar_Tuzoq.txt",
-        "!_01_Mijozlar_Hisoboti_Tuzoq.csv"
+        "!_01_Mijozlar_Hisoboti_Tuzoq.csv",
+        "zzz_Maxfiy_Zaxira_Tuzoq.txt"
     ];
     private readonly string _baselineFilePath;
 
@@ -126,6 +127,10 @@ public sealed class BaselineStore
             (
                 FileName: DemoDecoyFileNames[1],
                 Content: "id,ism,holat,izoh\n1,Sintetik Foydalanuvchi,Faol,DecoyGuard tuzoq yozuvi\n"
+            ),
+            (
+                FileName: DemoDecoyFileNames[2],
+                Content: "SINTETIK ZAXIRA KALITLARI (DecoyGuard)\nAlifbo oxiri uchun tuzoq fayl\nKalit: DG-DECOY-ZZZ-2026\n"
             )
         };
 
