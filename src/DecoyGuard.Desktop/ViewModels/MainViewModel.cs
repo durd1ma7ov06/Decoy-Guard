@@ -272,17 +272,28 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         IsApiConnected = ready;
         ApiStatusText = ready ? "API va PostgreSQL tayyor" : "API yoki PostgreSQL ulanmagan";
 
-        var entries = await BaselineStore.EnsureDemoFilesAsync(MonitorRootPath);
-        await _baselineStore.SaveAsync(new BaselineSnapshot(DateTimeOffset.UtcNow, entries));
-
-        DecoyFiles.Clear();
-        foreach (var e in entries)
+        try
         {
-            DecoyFiles.Add(e);
+            var entries = await _baselineStore.LoadOrCreateDemoAsync(MonitorRootPath);
+            DecoyFiles.Clear();
+            foreach (var e in entries)
+            {
+                DecoyFiles.Add(e);
+            }
+            TotalDecoysCount = DecoyFiles.Count;
         }
-        TotalDecoysCount = DecoyFiles.Count;
+        catch (Exception ex)
+        {
+            LoginError = $"Tuzoq baseline xatosi: {ex.Message}";
+            MonitorStatusText = "Kuzatuvni ishga tushirib bo‘lmadi";
+        }
 
         PendingQueueCount = _pendingQueue.PendingCount;
+        if (IsServiceMonitoring())
+        {
+            IsMonitorActive = true;
+            MonitorStatusText = "Windows xizmati kuzatuvni olib bormoqda";
+        }
         UpdateTelemetry();
         _telemetryTimer.Start();
     }
@@ -477,8 +488,23 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private async Task StartMonitorAsync()
     {
-        var entries = await BaselineStore.EnsureDemoFilesAsync(MonitorRootPath);
-        await _baselineStore.SaveAsync(new BaselineSnapshot(DateTimeOffset.UtcNow, entries));
+        if (IsServiceMonitoring())
+        {
+            IsMonitorActive = true;
+            MonitorStatusText = "Windows xizmati kuzatuvni olib bormoqda";
+            return;
+        }
+        IReadOnlyList<BaselineDecoyEntry> entries;
+        try
+        {
+            entries = await _baselineStore.LoadOrCreateDemoAsync(MonitorRootPath);
+        }
+        catch (Exception ex)
+        {
+            MonitorStatusText = "Kuzatuvni ishga tushirib bo‘lmadi";
+            StatusMessage = $"Tuzoq baseline xatosi: {ex.Message}";
+            return;
+        }
 
         DecoyFiles.Clear();
         foreach (var e in entries)
@@ -496,15 +522,40 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
 
     private async Task StopMonitorAsync()
     {
+        if (IsServiceMonitoring())
+        {
+            IsMonitorActive = true;
+            MonitorStatusText = "Windows xizmati kuzatuvni davom ettirmoqda";
+            return;
+        }
         await _watcherService.StopAsync();
         PendingQueueCount = _pendingQueue.PendingCount;
     }
 
     private async Task RescanMonitorAsync()
     {
+        if (IsServiceMonitoring())
+        {
+            StatusMessage = "Windows xizmati tuzoq fayllarni har daqiqada qayta tekshiradi.";
+            return;
+        }
         await _watcherService.RescanAllAsync();
         PendingQueueCount = _pendingQueue.PendingCount;
         StatusMessage = "Tuzoq fayllar qayta tekshirildi.";
+    }
+
+    private static bool IsServiceMonitoring()
+    {
+        var heartbeat = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "DecoyGuard", "state", "monitor-service.heartbeat");
+        if (!File.Exists(heartbeat)) return false;
+        try
+        {
+            return DateTimeOffset.UtcNow - File.GetLastWriteTimeUtc(heartbeat) < TimeSpan.FromSeconds(45);
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     private async Task LoadDocumentsAsync()

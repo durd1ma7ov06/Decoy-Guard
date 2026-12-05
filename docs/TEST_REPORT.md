@@ -10,15 +10,17 @@
 | Tekshiruv | Natija | Izoh |
 |---|---|---|
 | `.\scripts\Initialize-Database.ps1` | O‘tdi | `001_schema.sql`, `002_roles_and_permissions.sql`, `003_indexes.sql`, `app_runtime` va demo ma’lumotlar kiritildi. |
-| `dotnet build DecoyGuard.sln` | O‘tdi | 0 ta xato, 0 ta ogohlantirish. |
-| `DecoyGuard.UnitTests` | 8 / 8 o‘tdi | `DocumentAccessPolicyTests` (4 ta), `FileDecoyMonitoringTests` (4 ta). |
-| `DecoyGuard.IntegrationTests` | 1 / 1 o‘tdi | `decoyguard_test` PostgreSQL 18.7 bazasida idempotent migratsiyalar, honeytoken tranzaksiyasi va dedup tekshirildi. |
+| `dotnet build DecoyGuard.sln --no-restore` | O‘tdi | 0 ta xato; NuGet zaifliklar indeksiga ulanish cheklangani uchun bitta `NU1900` ogohlantirishi chiqdi. |
+| `DecoyGuard.UnitTests` | 18 / 18 o‘tdi | `DocumentAccessPolicyTests`, baseline qayta yuklanishi, baseline yo‘lidan tashqariga chiqishni rad etish va Security 4663 `ReadData` parseri. |
+| `DecoyGuard.IntegrationTests` | 3 / 3 o‘tdi | `decoyguard_test` PostgreSQL 18 bazasida migratsiya, demo parol rotatsiyasi, honeytoken tranzaksiyasi, dedup va monitor kaliti bilan API murojaati tekshirildi. Baza sozlanmasa PostgreSQL sinovi `Skipped` deb ko‘rsatiladi; kalitga oid 2 ta test ishlaydi. |
 | Sessiyasiz murojaat (`GET /api/documents`) | `401 Unauthorized` | Mazmun qaytmadi. |
 | Xodim oddiy hujjatni ochishi (`xodim`) | `200 OK` | Mazmun qaytdi, honeytoken signali chiqmadi. |
 | Xodim honeytokenga urinishi (`xodim`) | `403 Forbidden` | Mazmun qaytmadi, audit va `Critical` signal bitta tranzaksiyada yozildi. |
 | Auditor honeytokenni ochishi (`auditor`) | `200 OK` | Ruxsatli tekshiruv auditga yozildi. |
 | Operator signalni ko‘rilgan qilishi (`operator`) | `Acknowledged` | Yangi signal ko‘rilgan holatga o‘tkazildi. |
-| `.\scripts\Publish-Windows.ps1` | O‘tdi | Self-contained `win-x64` paketlari va `DecoyGuard-Setup-x64.exe` yig‘ildi. |
+| `.\scripts\Publish-Windows.ps1` | O‘tdi | API, Desktop, MonitorService self-contained `win-x64` paketlari va `DecoyGuard-Setup-x64.exe` yig‘ildi. Paket ichida `.env` yo‘q. |
+| MonitorService `--prepare` | O‘tdi | Bo‘sh ishchi papkada ikkita tuzoq fayl va baseline yaratildi. |
+| Windows xizmatini o‘rnatish, himoyalangan baseline va haqiqiy Security 4663 hodisasi | Tekshirilmadi | Muhit faqat loyiha papkasiga yozish huquqini beradi; administrator o‘rnatishi va audit siyosatini yoqishi kerak. Symlink yo‘llarni rad etish ham shu muhitda amalda sinalmadi. |
 
 ## 3. Tajriba natijalari (A va B variantlar, 10 martadan)
 

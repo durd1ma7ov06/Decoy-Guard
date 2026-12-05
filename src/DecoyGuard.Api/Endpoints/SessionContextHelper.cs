@@ -29,8 +29,11 @@ internal static class SessionContextHelper
 
     public static bool HasValidMonitorKey(HttpContext httpContext, IConfiguration configuration)
     {
-        var configuredKey = configuration["Monitor:ApiKey"]
-                            ?? Environment.GetEnvironmentVariable("DECOYGUARD_MONITOR_KEY");
+        var configuredKey = configuration["Monitor:ApiKey"];
+        if (string.IsNullOrWhiteSpace(configuredKey))
+        {
+            configuredKey = configuration["DECOYGUARD_MONITOR_KEY"];
+        }
 
         if (string.IsNullOrWhiteSpace(configuredKey))
         {

@@ -20,7 +20,14 @@ public static class ExperimentRunner
             return 1;
         }
 
-        var (session, err) = await api.LoginAsync("operator", "OperatorDemo!2026", ct);
+        var operatorPassword = Environment.GetEnvironmentVariable("DECOYGUARD_DEMO_OPERATOR_PASSWORD");
+        if (string.IsNullOrWhiteSpace(operatorPassword))
+        {
+            Console.Error.WriteLine("DECOYGUARD_DEMO_OPERATOR_PASSWORD sozlanmagan.");
+            return 1;
+        }
+
+        var (session, err) = await api.LoginAsync("operator", operatorPassword, ct);
         if (session is null)
         {
             Console.Error.WriteLine($"Kirish xatosi: {err}");

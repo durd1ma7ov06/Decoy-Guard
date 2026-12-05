@@ -69,6 +69,8 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
         foreach (var d in decoys)
         {
             var fullPath = Path.GetFullPath(Path.Combine(d.RootPath, d.RelativePath));
+            if (!PathGuard.IsSafePath(d.RootPath, fullPath))
+                throw new InvalidDataException("Tuzoq fayl yo‘li xavfsiz emas.");
             _decoysByFullPath[fullPath] = d;
         }
 
@@ -90,7 +92,7 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
             Directory.CreateDirectory(rootPath);
             if (PathGuard.IsReparsePoint(rootPath))
             {
-                continue;
+                throw new InvalidDataException("Kuzatuv papkasi symlink bo‘lishi mumkin emas.");
             }
 
             var watcher = new FileSystemWatcher(rootPath)
@@ -163,7 +165,7 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
         {
             ct.ThrowIfCancellationRequested();
 
-            if (!PathGuard.IsInsideRoot(decoy.RootPath, fullPath) || PathGuard.IsReparsePoint(fullPath))
+            if (!PathGuard.IsSafePath(decoy.RootPath, fullPath))
             {
                 continue;
             }
@@ -289,7 +291,7 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
                 continue;
             }
 
-            if (!PathGuard.IsInsideRoot(decoy.RootPath, raw.FullPath) || PathGuard.IsReparsePoint(raw.FullPath))
+            if (!PathGuard.IsSafePath(decoy.RootPath, raw.FullPath))
             {
                 continue;
             }
@@ -387,6 +389,7 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
         if (_decoysByFullPath.TryGetValue(newFull, out var targetDecoy) &&
             !_decoysByFullPath.ContainsKey(oldFull))
         {
+            if (!PathGuard.IsSafePath(targetDecoy.RootPath, newFull)) return;
             await Task.Delay(150, ct);
             var (ok, sha, entropy, err) = await FileHasher.ComputeWithRetryAsync(newFull, cancellationToken: ct);
             if (!ok)
@@ -429,7 +432,7 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
             return;
         }
 
-        var inside = PathGuard.IsInsideRoot(decoy.RootPath, newFull);
+        var inside = PathGuard.IsSafePath(decoy.RootPath, newFull);
         if (!inside)
         {
             _decoysByFullPath.TryRemove(oldFull, out _);
@@ -472,7 +475,7 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
 
     private async Task HandleCreatedAsync(RawWatchEvent raw, CancellationToken ct)
     {
-        if (!File.Exists(raw.FullPath) || PathGuard.IsReparsePoint(raw.FullPath))
+        if (!PathGuard.IsSafePath(raw.RootPath, raw.FullPath) || !File.Exists(raw.FullPath))
         {
             return;
         }

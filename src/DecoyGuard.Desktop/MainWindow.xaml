@@ -32,14 +32,14 @@
                     </StackPanel>
                     <TextBlock Text="Tuzoq fayllar va honeytoken himoya tizimi" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,22" />
 
-                    <TextBlock Text="Rolni tanlang:" FontWeight="SemiBold" FontSize="12" Foreground="#475569" Margin="0,0,0,8" />
+                    <TextBlock Text="Foydalanuvchini tanlang:" FontWeight="SemiBold" FontSize="12" Foreground="#475569" Margin="0,0,0,8" />
                     <Grid Margin="0,0,0,18">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="10" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Content="Admin / Operator" Click="QuickFillOperator_Click" Margin="0" />
+                        <Button Grid.Column="0" Content="Operator" Click="QuickFillOperator_Click" Margin="0" />
                         <Button Grid.Column="2" Content="Xodim" Click="QuickFillEmployee_Click" Margin="0" />
                     </Grid>
 

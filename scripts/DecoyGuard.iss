@@ -18,7 +18,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -29,11 +29,14 @@ Name: "desktopicon"; Description: "Ish stolida yorliq yaratish (Desktop shortcut
 [Files]
 Source: "..\publish\win-x64\Desktop\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\publish\win-x64\Api\*"; DestDir: "{app}\Api"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\publish\win-x64\MonitorService\*"; DestDir: "{app}\MonitorService"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "Install-MonitorService.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "Uninstall-MonitorService.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
-[Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{#MyAppName} ilovasini ishga tushirish"; Flags: nowait postinstall skipifsilent
+[UninstallRun]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\Uninstall-MonitorService.ps1"""; Flags: runhidden; RunOnceId: "StopDecoyGuardMonitor"
 

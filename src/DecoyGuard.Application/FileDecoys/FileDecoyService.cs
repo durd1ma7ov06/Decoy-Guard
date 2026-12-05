@@ -120,6 +120,7 @@ public sealed class FileDecoyService
             FileDecoyEventType.MovedBetweenMonitors => (AuditOutcome.Alert, AlertSeverity.High),
             FileDecoyEventType.MovedOutOfScope => (AuditOutcome.Alert, AlertSeverity.Critical),
             FileDecoyEventType.RescanMismatch => (AuditOutcome.Alert, AlertSeverity.High),
+            FileDecoyEventType.ReadAccess => (AuditOutcome.Alert, AlertSeverity.High),
             FileDecoyEventType.ReadError => (AuditOutcome.Error, AlertSeverity.Medium),
             FileDecoyEventType.WatcherBufferOverflow => (AuditOutcome.Error, AlertSeverity.Medium),
             FileDecoyEventType.MonitoringGap => (AuditOutcome.Info, null),

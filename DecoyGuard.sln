@@ -18,6 +18,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DecoyGuard.UnitTests", "tes
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DecoyGuard.IntegrationTests", "tests\DecoyGuard.IntegrationTests\DecoyGuard.IntegrationTests.csproj", "{A1B2C3D4-0008-4000-8000-000000000008}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DecoyGuard.MonitorService", "src\DecoyGuard.MonitorService\DecoyGuard.MonitorService.csproj", "{08E744AD-F059-4A35-BD06-5256AF4E66B3}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -56,6 +58,10 @@ Global
 		{A1B2C3D4-0008-4000-8000-000000000008}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A1B2C3D4-0008-4000-8000-000000000008}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1B2C3D4-0008-4000-8000-000000000008}.Release|Any CPU.Build.0 = Release|Any CPU
+		{08E744AD-F059-4A35-BD06-5256AF4E66B3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{08E744AD-F059-4A35-BD06-5256AF4E66B3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{08E744AD-F059-4A35-BD06-5256AF4E66B3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{08E744AD-F059-4A35-BD06-5256AF4E66B3}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

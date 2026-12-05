@@ -10,7 +10,8 @@ public enum FileDecoyEventType
     ReadError,
     WatcherBufferOverflow,
     RescanMismatch,
-    MonitoringGap
+    MonitoringGap,
+    ReadAccess
 }
 
 public sealed record FileMonitor(

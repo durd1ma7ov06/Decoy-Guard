@@ -17,6 +17,7 @@ public sealed class PendingEventQueue
 
     private readonly string _queueDir;
     private readonly HttpClient _httpClient;
+    private readonly SemaphoreSlim _flushLock = new(1, 1);
     private string? _monitorKey;
     private string? _bearerToken;
 
@@ -52,6 +53,19 @@ public sealed class PendingEventQueue
     }
 
     public async Task<int> FlushAsync(CancellationToken ct = default)
+    {
+        await _flushLock.WaitAsync(ct);
+        try
+        {
+            return await FlushCoreAsync(ct);
+        }
+        finally
+        {
+            _flushLock.Release();
+        }
+    }
+
+    private async Task<int> FlushCoreAsync(CancellationToken ct)
     {
         if (!Directory.Exists(_queueDir))
         {

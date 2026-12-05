@@ -1,7 +1,15 @@
+using System.Net;
 using DecoyGuard.Application.FileDecoys;
 using DecoyGuard.Domain.FileDecoys;
 using DecoyGuard.Domain.Honeytokens;
 using DecoyGuard.Infrastructure.PostgreSql;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Xunit;
 
@@ -9,17 +17,14 @@ namespace DecoyGuard.IntegrationTests;
 
 public sealed class PostgresAndApiIntegrationTests
 {
-    private static string? GetTestConnectionString()
-        => Environment.GetEnvironmentVariable("DECOYGUARD_TEST_CONNECTION");
-
-    [Fact]
+    [RequiresPostgresFact]
     public async Task Migrations_AreIdempotent_And_HoneytokenTransactionWorks()
     {
-        var connStr = GetTestConnectionString();
+        var connStr = TestDatabaseConnection.Resolve();
         if (string.IsNullOrWhiteSpace(connStr))
         {
-            // Separate PostgreSQL test database not configured in current environment
-            return;
+            throw new InvalidOperationException(
+                "PostgreSQL test bazasi sinov boshlanishidan oldin mavjud bo‘lmay qoldi.");
         }
 
         await using var dataSource = new NpgsqlDataSourceBuilder(connStr).Build();
@@ -30,7 +35,30 @@ public sealed class PostgresAndApiIntegrationTests
         await MigrationRunner.ApplyMigrationsAsync(dataSource, migrationsDir);
 
         var hasher = new DotNetPasswordHasher();
-        await DemoDataSeeder.SeedAsync(dataSource, hasher);
+        var firstPasswords = new DemoUserPasswords(
+            Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"));
+        await DemoDataSeeder.SeedAsync(
+            dataSource,
+            hasher,
+            firstPasswords);
+
+        var users = new PostgresUserRepository(dataSource);
+        var sessions = new PostgresSessionRepository(dataSource);
+        var operatorUser = (await users.GetByUsernameAsync("operator", CancellationToken.None))!;
+        Assert.True(hasher.VerifyPassword(operatorUser.PasswordHash, firstPasswords.Operator));
+        var sessionId = Guid.NewGuid();
+        var tokenHash = Guid.NewGuid().ToString("N");
+        await sessions.CreateSessionAsync(
+            sessionId, operatorUser.Id, tokenHash,
+            DateTimeOffset.UtcNow.AddHours(1), CancellationToken.None);
+
+        var rotatedPasswords = new DemoUserPasswords(
+            Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"));
+        await DemoDataSeeder.SeedAsync(dataSource, hasher, rotatedPasswords);
+        operatorUser = (await users.GetByUsernameAsync("operator", CancellationToken.None))!;
+        Assert.False(hasher.VerifyPassword(operatorUser.PasswordHash, firstPasswords.Operator));
+        Assert.True(hasher.VerifyPassword(operatorUser.PasswordHash, rotatedPasswords.Operator));
+        Assert.Null(await sessions.GetActiveByTokenHashAsync(tokenHash, CancellationToken.None));
 
         var auditRepo = new PostgresAuditRepository(dataSource);
         var docRepo = new PostgresDocumentRepository(dataSource);
@@ -71,6 +99,31 @@ public sealed class PostgresAndApiIntegrationTests
         Assert.True(first.Inserted);
         Assert.False(second.Inserted);
         Assert.True(second.DuplicateIgnored);
+
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(webBuilder =>
+        {
+            webBuilder.ConfigureLogging(logging => logging.ClearProviders());
+            webBuilder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Monitor:ApiKey"] = "",
+                    ["DECOYGUARD_MONITOR_KEY"] = "integration-monitor-key",
+                    ["Modules:FileDecoysEnabled"] = "true"
+                }));
+            webBuilder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<NpgsqlDataSource>();
+                services.AddSingleton(_ => new NpgsqlDataSourceBuilder(connStr).Build());
+            });
+        });
+        using var client = factory.CreateClient();
+
+        using var unauthorized = await client.GetAsync("/api/file-decoys");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+
+        client.DefaultRequestHeaders.Add("X-Monitor-Key", "integration-monitor-key");
+        using var authorized = await client.GetAsync("/api/file-decoys");
+        Assert.Equal(HttpStatusCode.OK, authorized.StatusCode);
     }
 }
 

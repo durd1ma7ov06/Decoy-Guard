@@ -18,7 +18,7 @@ $root = Resolve-Path "$PSScriptRoot\.."
 Write-Host "DecoyGuard API ishga tushirilmoqda ($apiUrl)..."
 $apiProc = Start-Process -FilePath "dotnet" `
     -ArgumentList "run --project `"$root\src\DecoyGuard.Api\DecoyGuard.Api.csproj`" --urls $apiUrl" `
-    -PassThru
+    -PassThru -WindowStyle Hidden
 
 $ready = $false
 for ($i = 0; $i -lt 30; $i++) {

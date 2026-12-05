@@ -27,12 +27,10 @@ public partial class MainWindow : Window
     private void QuickFillOperator_Click(object sender, RoutedEventArgs e)
     {
         _viewModel.Username = "operator";
-        PasswordInput.Password = "OperatorDemo!2026";
     }
 
     private void QuickFillEmployee_Click(object sender, RoutedEventArgs e)
     {
         _viewModel.Username = "xodim";
-        PasswordInput.Password = "XodimDemo!2026";
     }
 }

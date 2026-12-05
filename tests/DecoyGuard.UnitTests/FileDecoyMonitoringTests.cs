@@ -9,6 +9,97 @@ namespace DecoyGuard.UnitTests;
 
 public sealed class FileDecoyMonitoringTests
 {
+    [Theory]
+    [InlineData("0x1", true)]
+    [InlineData("0x3", true)]
+    [InlineData("0x80", false)]
+    public void Security4663Parser_OnlyAcceptsFileDataReads(string mask, bool expected)
+    {
+        var xml = $"""
+            <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+              <System><EventID>4663</EventID><TimeCreated SystemTime="2026-12-05T12:00:00Z"/><EventRecordID>42</EventRecordID></System>
+              <EventData>
+                <Data Name="SubjectUserSid">S-1-5-21-1</Data>
+                <Data Name="ObjectType">File</Data>
+                <Data Name="ObjectName">C:\decoys\bait.txt</Data>
+                <Data Name="AccessMask">{mask}</Data>
+                <Data Name="ProcessName">C:\Windows\notepad.exe</Data>
+                <Data Name="ProcessId">0x1234</Data>
+              </EventData>
+            </Event>
+            """;
+
+        var parsed = SecurityReadAuditParser.Parse(xml);
+        Assert.Equal(expected, parsed is not null);
+        if (expected)
+        {
+            Assert.Equal(42, parsed!.RecordId);
+            Assert.Equal("C:\\decoys\\bait.txt", parsed.ObjectName);
+            Assert.Equal("C:\\Windows\\notepad.exe", parsed.ProcessName);
+            var (outcome, severity) = FileDecoyService.ClassifyOutcomeAndSeverity(FileDecoyEventType.ReadAccess);
+            Assert.Equal(AuditOutcome.Alert, outcome);
+            Assert.Equal(DecoyGuard.Domain.Audit.AlertSeverity.High, severity);
+        }
+    }
+
+    [Fact]
+    public async Task DemoBaseline_PreservesOriginalHashAfterOfflineChange()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"dg-baseline-{Guid.NewGuid():N}");
+        var stateRoot = Path.Combine(Path.GetTempPath(), $"dg-baseline-state-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new BaselineStore(stateRoot);
+            var original = await store.LoadOrCreateDemoAsync(tempRoot);
+            var decoyPath = Path.Combine(tempRoot, original[0].RelativePath);
+            await File.WriteAllTextAsync(decoyPath, "offline modification");
+
+            var reopened = await store.LoadOrCreateDemoAsync(tempRoot);
+            var currentHash = await FileHasher.ComputeSha256Async(decoyPath, CancellationToken.None);
+
+            Assert.Equal(original[0].InitialSha256, reopened[0].InitialSha256);
+            Assert.NotEqual(currentHash, reopened[0].InitialSha256);
+
+            using var http = new HttpClient { BaseAddress = new Uri("http://127.0.0.1:59999") };
+            var queue = new PendingEventQueue(http, stateRoot);
+            queue.ConfigureAuth("test-monitor-key", null);
+            await using var watcher = new DecoyFileWatcherService(queue);
+            var notifications = new List<MonitorAlertNotification>();
+            watcher.OnNotification += notifications.Add;
+            await watcher.StartAsync(reopened);
+
+            Assert.Contains(notifications, note =>
+                note.EventType == FileDecoyEventType.RescanMismatch &&
+                note.RelativePath == original[0].RelativePath);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            if (Directory.Exists(stateRoot)) Directory.Delete(stateRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DemoBaseline_RejectsExistingDecoyWithoutSavedBaseline()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"dg-no-baseline-{Guid.NewGuid():N}");
+        var stateRoot = Path.Combine(Path.GetTempPath(), $"dg-no-baseline-state-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(tempRoot);
+            await File.WriteAllTextAsync(
+                Path.Combine(tempRoot, "!_00_Moliya_Parollar_Tuzoq.txt"), "untrusted content");
+
+            var store = new BaselineStore(stateRoot);
+            await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadOrCreateDemoAsync(tempRoot));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            if (Directory.Exists(stateRoot)) Directory.Delete(stateRoot, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task ComputeSha256Async_DetectsContentModification()
     {
@@ -40,6 +131,29 @@ public sealed class FileDecoyMonitoringTests
 
         Assert.False(PathGuard.IsInsideRoot(root, outside));
         Assert.True(PathGuard.IsInsideRoot(root, inside));
+    }
+
+    [Fact]
+    public async Task BaselineStore_RejectsPathTraversal()
+    {
+        var stateRoot = Path.Combine(Path.GetTempPath(), $"dg-invalid-baseline-{Guid.NewGuid():N}");
+        var fileRoot = Path.Combine(stateRoot, "files");
+        try
+        {
+            var store = new BaselineStore(stateRoot);
+            var entry = new BaselineDecoyEntry(
+                Guid.NewGuid(), Guid.NewGuid(), "test", fileRoot,
+                "..\\outside.txt", new string('A', 64));
+            var json = System.Text.Json.JsonSerializer.Serialize(
+                new BaselineSnapshot(DateTimeOffset.UtcNow, [entry]));
+            await File.WriteAllTextAsync(Path.Combine(stateRoot, "state", "baseline.json"), json);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync());
+        }
+        finally
+        {
+            if (Directory.Exists(stateRoot)) Directory.Delete(stateRoot, recursive: true);
+        }
     }
 
     [Fact]

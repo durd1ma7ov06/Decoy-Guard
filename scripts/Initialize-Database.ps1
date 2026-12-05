@@ -19,9 +19,20 @@ $pgUser = if ($env:POSTGRES_USER) { $env:POSTGRES_USER } else { "decoyguard_owne
 $pgPass = $env:POSTGRES_PASSWORD
 $runtimeUser = if ($env:DECOYGUARD_RUNTIME_USER) { $env:DECOYGUARD_RUNTIME_USER } else { "app_runtime" }
 $runtimePass = $env:DECOYGUARD_RUNTIME_PASSWORD
+$demoPasswords = @(
+    $env:DECOYGUARD_DEMO_EMPLOYEE_PASSWORD,
+    $env:DECOYGUARD_DEMO_AUDITOR_PASSWORD,
+    $env:DECOYGUARD_DEMO_OPERATOR_PASSWORD
+)
 
 if ([string]::IsNullOrWhiteSpace($pgPass) -or [string]::IsNullOrWhiteSpace($runtimePass)) {
     Write-Error "POSTGRES_PASSWORD va DECOYGUARD_RUNTIME_PASSWORD .env faylida ko'rsatilishi kerak."
+    exit 1
+}
+
+if (($demoPasswords | Where-Object { [string]::IsNullOrWhiteSpace($_) -or $_.Length -lt 12 -or $_.StartsWith('CHANGE_ME_') }).Count -gt 0 -or
+    ($demoPasswords | Select-Object -Unique).Count -ne 3) {
+    Write-Error "Uchta alohida, kamida 12 belgili DECOYGUARD_DEMO_*_PASSWORD qiymatini .env faylida belgilang."
     exit 1
 }
 
@@ -29,13 +40,25 @@ $env:PGPASSWORD = $pgPass
 $migrationsDir = Resolve-Path "$PSScriptRoot\..\db\migrations"
 
 Write-Host "PostgreSQL tayyorligi tekshirilmoqda ($pgHost`:$pgPort/$pgDb)..."
-$useDocker = -not (Get-Command psql -ErrorAction SilentlyContinue)
+$psqlCommand = Get-Command psql -ErrorAction SilentlyContinue
+if (-not $psqlCommand) {
+    $localPsql = Join-Path $env:ProgramFiles "PostgreSQL\18\bin\psql.exe"
+    if (Test-Path -LiteralPath $localPsql) {
+        $psqlCommand = $localPsql
+    }
+}
+$useDocker = -not $psqlCommand
+if ($useDocker -and -not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    Write-Error "psql yoki Docker topilmadi. PostgreSQL 18 mijozini o'rnating."
+    exit 1
+}
 
 if (-not $useDocker) {
-    psql -h $pgHost -p $pgPort -U $pgUser -d $pgDb -c "SELECT 1;" | Out-Null
+    & $psqlCommand -h $pgHost -p $pgPort -U $pgUser -d $pgDb -c "SELECT 1;" | Out-Null
 } else {
     docker exec decoyguard-postgres pg_isready -U $pgUser -d $pgDb | Out-Null
 }
+if ($LASTEXITCODE -ne 0) { throw "PostgreSQL tayyor emas." }
 
 $files = Get-ChildItem -Path $migrationsDir -Filter "*.sql" | Sort-Object Name
 foreach ($file in $files) {
@@ -44,15 +67,17 @@ foreach ($file in $files) {
     $hasTable = if ($useDocker) {
         docker exec -i decoyguard-postgres psql -U $pgUser -d $pgDb -tAc $checkSql
     } else {
-        psql -h $pgHost -p $pgPort -U $pgUser -d $pgDb -tAc $checkSql
+        & $psqlCommand -h $pgHost -p $pgPort -U $pgUser -d $pgDb -tAc $checkSql
     }
+    if ($LASTEXITCODE -ne 0) { throw "Migratsiya holatini tekshirishda xatolik yuz berdi." }
 
     if ("$hasTable".Trim() -eq "1") {
         $applied = if ($useDocker) {
             docker exec -i decoyguard-postgres psql -U $pgUser -d $pgDb -tAc "SELECT 1 FROM schema_migrations WHERE version = '$($file.Name)';"
         } else {
-            psql -h $pgHost -p $pgPort -U $pgUser -d $pgDb -tAc "SELECT 1 FROM schema_migrations WHERE version = '$($file.Name)';"
+            & $psqlCommand -h $pgHost -p $pgPort -U $pgUser -d $pgDb -tAc "SELECT 1 FROM schema_migrations WHERE version = '$($file.Name)';"
         }
+        if ($LASTEXITCODE -ne 0) { throw "Migratsiya versiyasini tekshirishda xatolik yuz berdi." }
         if ("$applied".Trim() -eq "1") {
             Write-Host "  -> Allaqachon qo'llangan, o'tkazib yuborildi."
             continue
@@ -61,24 +86,31 @@ foreach ($file in $files) {
 
     if ($useDocker) {
         Get-Content $file.FullName -Raw | docker exec -i decoyguard-postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
+        if ($LASTEXITCODE -ne 0) { throw "Migratsiya bajarilmadi: $($file.Name)" }
         docker exec -i decoyguard-postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb -c "INSERT INTO schema_migrations (version) VALUES ('$($file.Name)') ON CONFLICT DO NOTHING;"
     } else {
-        psql -v ON_ERROR_STOP=1 -h $pgHost -p $pgPort -U $pgUser -d $pgDb -f $file.FullName
-        psql -v ON_ERROR_STOP=1 -h $pgHost -p $pgPort -U $pgUser -d $pgDb -c "INSERT INTO schema_migrations (version) VALUES ('$($file.Name)') ON CONFLICT DO NOTHING;"
+        & $psqlCommand -v ON_ERROR_STOP=1 -h $pgHost -p $pgPort -U $pgUser -d $pgDb -f $file.FullName
+        if ($LASTEXITCODE -ne 0) { throw "Migratsiya bajarilmadi: $($file.Name)" }
+        & $psqlCommand -v ON_ERROR_STOP=1 -h $pgHost -p $pgPort -U $pgUser -d $pgDb -c "INSERT INTO schema_migrations (version) VALUES ('$($file.Name)') ON CONFLICT DO NOTHING;"
     }
+    if ($LASTEXITCODE -ne 0) { throw "Migratsiya versiyasi saqlanmadi: $($file.Name)" }
 }
 
 $roleSql = "ALTER ROLE $runtimeUser WITH LOGIN PASSWORD '$($runtimePass.Replace("'", "''"))';"
 if ($useDocker) {
-    docker exec -i decoyguard-postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb -c $roleSql
+    $roleSql | docker exec -i decoyguard-postgres psql -v ON_ERROR_STOP=1 -U $pgUser -d $pgDb
 } else {
-    psql -v ON_ERROR_STOP=1 -h $pgHost -p $pgPort -U $pgUser -d $pgDb -c $roleSql
+    $roleSql | & $psqlCommand -v ON_ERROR_STOP=1 -h $pgHost -p $pgPort -U $pgUser -d $pgDb
 }
+if ($LASTEXITCODE -ne 0) { throw "Runtime rolini sozlashda xatolik yuz berdi." }
 
 Write-Host "Demo foydalanuvchilar va hujjatlar kiritilmoqda..."
-$env:DECOYGUARD_OWNER_CONNECTION = "Host=$pgHost;Port=$pgPort;Database=$pgDb;Username=$pgUser;Password=$pgPass"
 if (Get-Command dotnet -ErrorAction SilentlyContinue) {
-    dotnet run --project "$PSScriptRoot\..\src\DecoyGuard.Api\DecoyGuard.Api.csproj" -- --seed
+    dotnet run --project "$PSScriptRoot\..\src\DecoyGuard.Api\DecoyGuard.Api.csproj" `
+        -c Release --no-launch-profile -- --seed
+    if ($LASTEXITCODE -ne 0) { throw "Demo ma'lumotlarini kiritishda xatolik yuz berdi." }
+} else {
+    throw "dotnet topilmadi. Demo ma'lumotlari kiritilmadi."
 }
 
 Write-Host "Baza va migratsiyalar muvaffaqiyatli tayyorlandi."

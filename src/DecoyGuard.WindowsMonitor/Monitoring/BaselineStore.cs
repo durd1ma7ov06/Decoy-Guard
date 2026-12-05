@@ -17,6 +17,11 @@ public sealed record BaselineSnapshot(
 public sealed class BaselineStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly string[] DemoDecoyFileNames =
+    [
+        "!_00_Moliya_Parollar_Tuzoq.txt",
+        "!_01_Mijozlar_Hisoboti_Tuzoq.csv"
+    ];
     private readonly string _baselineFilePath;
 
     public BaselineStore(string? baseAppDataDir = null)
@@ -41,7 +46,24 @@ public sealed class BaselineStore
 
         await using var stream = File.OpenRead(_baselineFilePath);
         var snapshot = await JsonSerializer.DeserializeAsync<BaselineSnapshot>(stream, JsonOptions, ct);
-        return snapshot ?? new BaselineSnapshot(DateTimeOffset.UtcNow, Array.Empty<BaselineDecoyEntry>());
+        if (snapshot?.Decoys is null)
+            throw new InvalidDataException("Tuzoq baseline fayli yaroqsiz.");
+
+        foreach (var decoy in snapshot.Decoys)
+        {
+            if (decoy is null || decoy.DecoyId == Guid.Empty || decoy.MonitorId == Guid.Empty ||
+                string.IsNullOrWhiteSpace(decoy.RootPath) ||
+                string.IsNullOrWhiteSpace(decoy.RelativePath) ||
+                Path.IsPathRooted(decoy.RelativePath) ||
+                !PathGuard.IsInsideRoot(decoy.RootPath,
+                    Path.Combine(decoy.RootPath, decoy.RelativePath)) ||
+                string.IsNullOrWhiteSpace(decoy.InitialSha256) ||
+                decoy.InitialSha256.Length != 64 ||
+                !decoy.InitialSha256.All(Uri.IsHexDigit))
+                throw new InvalidDataException("Tuzoq baseline yozuvi yaroqsiz.");
+        }
+
+        return snapshot;
     }
 
     public async Task SaveAsync(BaselineSnapshot snapshot, CancellationToken ct = default)
@@ -55,6 +77,39 @@ public sealed class BaselineStore
         File.Move(tempPath, _baselineFilePath, overwrite: true);
     }
 
+    public async Task<IReadOnlyList<BaselineDecoyEntry>> LoadOrCreateDemoAsync(
+        string demoFilesRoot,
+        CancellationToken ct = default)
+    {
+        var root = Path.GetFullPath(demoFilesRoot);
+        if (File.Exists(_baselineFilePath))
+        {
+            var snapshot = await LoadAsync(ct);
+            if (snapshot.Decoys.Count == 0)
+            {
+                throw new InvalidDataException("Saqlangan tuzoq baseline bo‘sh. Demo holatini alohida tiklang.");
+            }
+
+            if (snapshot.Decoys.Any(entry =>
+                !string.Equals(Path.GetFullPath(entry.RootPath), root, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidDataException("Kuzatuv papkasi saqlangan baseline bilan mos kelmaydi.");
+            }
+
+            return snapshot.Decoys;
+        }
+
+        if (DemoDecoyFileNames.Any(name => File.Exists(Path.Combine(root, name))))
+        {
+            throw new InvalidDataException(
+                "Tuzoq fayllar bor, lekin ularning ishonchli baseline yozuvi yo‘q. Demo holatini alohida tiklang.");
+        }
+
+        var entries = await EnsureDemoFilesAsync(root, ct);
+        await SaveAsync(new BaselineSnapshot(DateTimeOffset.UtcNow, entries), ct);
+        return entries;
+    }
+
     public static async Task<IReadOnlyList<BaselineDecoyEntry>> EnsureDemoFilesAsync(
         string? demoFilesRoot = null,
         CancellationToken ct = default)
@@ -65,11 +120,11 @@ public sealed class BaselineStore
         var specs = new[]
         {
             (
-                FileName: "!_00_Moliya_Parollar_Tuzoq.txt",
+                FileName: DemoDecoyFileNames[0],
                 Content: "SINTETIK TUZOQ FAYL (DecoyGuard)\nXizmat: Demo-Bank\nLogin: synthetic_admin\nKalit: DG-DECOY-TXT-2026\n"
             ),
             (
-                FileName: "!_01_Mijozlar_Hisoboti_Tuzoq.csv",
+                FileName: DemoDecoyFileNames[1],
                 Content: "id,ism,holat,izoh\n1,Sintetik Foydalanuvchi,Faol,DecoyGuard tuzoq yozuvi\n"
             )
         };
