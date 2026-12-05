@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:18
+    container_name: decoyguard-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-decoyguard}
+      POSTGRES_USER: ${POSTGRES_USER:-decoyguard_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_owner_password_change_me}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - decoyguard_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-decoyguard_owner} -d ${POSTGRES_DB:-decoyguard}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  decoyguard_pgdata:
+
