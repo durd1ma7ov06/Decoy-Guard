@@ -81,8 +81,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     private DateTime? _toDateFilter;
     private AuditEventDisplayItem? _selectedAuditEvent;
     private AlertDisplayItem? _selectedAlert;
+    private AuditEventDisplayItem? _selectedFileDecoyEvent;
+    private AuditEventDisplayItem? _selectedHoneytokenEvent;
     private string _selectedAuditDetailsText = "Tafsilotlarni ko‘rish uchun yozuvni tanlang.";
     private string _selectedAlertDetailsText = "Tafsilotlarni ko‘rish uchun signalni tanlang.";
+    private string _selectedFileDecoyDetailsText = "Tafsilotlarni ko‘rish uchun tuzoq hodisasini tanlang.";
+    private string _selectedHoneytokenDetailsText = "Tafsilotlarni ko‘rish uchun honeytoken hodisasini tanlang.";
     private int _selectedTabIndex;
     private string _statusMessage = string.Empty;
     private int _newAlertsCount;
@@ -156,6 +160,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
     public ObservableCollection<BaselineDecoyEntry> DecoyFiles { get; } = new();
     public ObservableCollection<DocumentSummary> Documents { get; } = new();
     public ObservableCollection<AuditEventDisplayItem> AuditEvents { get; } = new();
+    public ObservableCollection<AuditEventDisplayItem> FileDecoyEvents { get; } = new();
+    public ObservableCollection<AuditEventDisplayItem> HoneytokenEvents { get; } = new();
     public ObservableCollection<AlertDisplayItem> Alerts { get; } = new();
     public ObservableCollection<TelemetryChangeItem> TelemetryHistory { get; } = new();
     public IReadOnlyList<string> SourceFilterOptions { get; }
@@ -219,6 +225,46 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
                     : FormatDetailsJson(value.Raw.DetailsJson);
             }
         }
+    }
+
+    public AuditEventDisplayItem? SelectedFileDecoyEvent
+    {
+        get => _selectedFileDecoyEvent;
+        set
+        {
+            if (SetProperty(ref _selectedFileDecoyEvent, value))
+            {
+                SelectedFileDecoyDetailsText = value is null
+                    ? "Tafsilotlarni ko‘rish uchun tuzoq hodisasini tanlang."
+                    : FormatDetailsJson(value.Raw.DetailsJson);
+            }
+        }
+    }
+
+    public AuditEventDisplayItem? SelectedHoneytokenEvent
+    {
+        get => _selectedHoneytokenEvent;
+        set
+        {
+            if (SetProperty(ref _selectedHoneytokenEvent, value))
+            {
+                SelectedHoneytokenDetailsText = value is null
+                    ? "Tafsilotlarni ko‘rish uchun honeytoken hodisasini tanlang."
+                    : FormatDetailsJson(value.Raw.DetailsJson);
+            }
+        }
+    }
+
+    public string SelectedFileDecoyDetailsText
+    {
+        get => _selectedFileDecoyDetailsText;
+        set => SetProperty(ref _selectedFileDecoyDetailsText, value);
+    }
+
+    public string SelectedHoneytokenDetailsText
+    {
+        get => _selectedHoneytokenDetailsText;
+        set => SetProperty(ref _selectedHoneytokenDetailsText, value);
     }
 
     public string SelectedAuditDetailsText
@@ -479,6 +525,8 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         NewAlertsCount = 0;
         Documents.Clear();
         AuditEvents.Clear();
+        FileDecoyEvents.Clear();
+        HoneytokenEvents.Clear();
         Alerts.Clear();
         DocumentResultText = string.Empty;
         DocumentBodyText = string.Empty;
@@ -590,6 +638,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         var (allowed, data, message) = await _api.OpenDocumentAsync(SelectedDocument.Id);
         DocumentResultText = allowed ? $"Ruxsat berildi: {message}" : $"Rad etildi: {message}";
         DocumentBodyText = allowed ? (data?.Body ?? string.Empty) : string.Empty;
+
+        if (IsAdminOrOperator)
+        {
+            await LoadAuditAsync();
+            await LoadAlertsAsync();
+        }
     }
 
     private async Task LoadAuditAsync()
@@ -616,17 +670,21 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             AuditEvents.Clear();
             foreach (var e in page.Items)
             {
-                AuditEvents.Add(new AuditEventDisplayItem
-                {
-                    Id = e.Id,
-                    VaqtLokal = e.ObservedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
-                    Manba = e.Source.ToString(),
-                    Amal = e.EventType,
-                    Obyekt = e.TargetId?.ToString() ?? "-",
-                    Natija = e.Outcome.ToString(),
-                    Subyekt = e.ActorId,
-                    Raw = e
-                });
+                AuditEvents.Add(ToDisplayItem(e));
+            }
+
+            var filePage = await _api.GetAuditEventsAsync(AuditSource.FileDecoy, null, null, 1, 50);
+            FileDecoyEvents.Clear();
+            foreach (var e in filePage.Items)
+            {
+                FileDecoyEvents.Add(ToDisplayItem(e));
+            }
+
+            var honeyPage = await _api.GetAuditEventsAsync(AuditSource.Honeytoken, null, null, 1, 50);
+            HoneytokenEvents.Clear();
+            foreach (var e in honeyPage.Items)
+            {
+                HoneytokenEvents.Add(ToDisplayItem(e));
             }
         }
         catch (Exception ex)
@@ -634,6 +692,19 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
             StatusMessage = $"Jurnalni yuklashda xatolik: {ex.Message}";
         }
     }
+
+    private static AuditEventDisplayItem ToDisplayItem(AuditEvent e)
+        => new()
+        {
+            Id = e.Id,
+            VaqtLokal = e.ObservedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+            Manba = e.Source.ToString(),
+            Amal = e.EventType,
+            Obyekt = e.TargetId?.ToString() ?? "-",
+            Natija = e.Outcome.ToString(),
+            Subyekt = e.ActorId,
+            Raw = e
+        };
 
     private async Task ExportAuditCsvAsync()
     {
