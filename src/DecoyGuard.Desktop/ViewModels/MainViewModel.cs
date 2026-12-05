@@ -543,6 +543,12 @@ public sealed class MainViewModel : ViewModelBase, IAsyncDisposable
         {
             IsMonitorActive = true;
             MonitorStatusText = "Windows xizmati kuzatuvni olib bormoqda";
+            StatusMessage = "Kuzatuv allaqachon DecoyGuardMonitor Windows xizmati orqali faol.";
+            if (IsAdminOrOperator)
+            {
+                await LoadAuditAsync();
+                await LoadAlertsAsync();
+            }
             return;
         }
         IReadOnlyList<BaselineDecoyEntry> entries;

@@ -37,6 +37,8 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (DateTimeOffset Timestamp, string StateSignature)> _recentStates =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> _lastRescanState =
+        new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (BaselineDecoyEntry Decoy, DateTimeOffset DeletedAt)> _recentlyDeletedBySha =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<DateTimeOffset> _burstTimestamps = new();
@@ -181,7 +183,8 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
                     null,
                     now,
                     "Qayta tekshirishda tuzoq fayl topilmadi.",
-                    ct);
+                    ct,
+                    isRescan: true);
                 continue;
             }
 
@@ -197,7 +200,8 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
                     null,
                     now,
                     err,
-                    ct);
+                    ct,
+                    isRescan: true);
                 continue;
             }
 
@@ -219,7 +223,12 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
                     note,
                     ct,
                     entropy,
-                    encrypted);
+                    encrypted,
+                    isRescan: true);
+            }
+            else
+            {
+                _lastRescanState.TryRemove(decoy.DecoyId.ToString("N"), out _);
             }
         }
     }
@@ -514,10 +523,24 @@ public sealed class DecoyFileWatcherService : IAsyncDisposable
         CancellationToken ct,
         double? entropy = null,
         bool? suspectedEncryption = null,
-        bool? ransomwareExtension = null)
+        bool? ransomwareExtension = null,
+        bool isRescan = false)
     {
         var signature = $"{eventType}:{relativePath}:{newRelativePath}:{currentSha}";
         var dedupKey = decoy.DecoyId.ToString("N");
+
+        if (isRescan)
+        {
+            if (_lastRescanState.TryGetValue(dedupKey, out var lastSig) && lastSig == signature)
+            {
+                return;
+            }
+            _lastRescanState[dedupKey] = signature;
+        }
+        else
+        {
+            _lastRescanState[dedupKey] = signature;
+        }
 
         if (_recentStates.TryGetValue(dedupKey, out var prev) &&
             prev.StateSignature == signature &&
